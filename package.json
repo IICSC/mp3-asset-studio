@@ -1,0 +1,45 @@
+{
+  "name": "mp3-asset-studio",
+  "version": "1.0.0",
+  "description": "把封面、歌词、字幕内嵌进 MP3（ID3v2 APIC/USLT/TXXX），也能拆出来。纯本地、零依赖，提供可视化 Web 界面与命令行两种用法。",
+  "keywords": [
+    "id3",
+    "id3v2",
+    "mp3",
+    "cover",
+    "apic",
+    "lyrics",
+    "uslt",
+    "subtitle",
+    "txxx",
+    "tag",
+    "metadata"
+  ],
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "src/id3engine.js",
+  "bin": {
+    "mp3-asset-studio": "src/cli.js"
+  },
+  "files": [
+    "src/",
+    "web/",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node test/test_engine.js && node test/test_web.js",
+    "test:engine": "node test/test_engine.js",
+    "test:web": "node test/test_web.js",
+    "cli": "node src/cli.js"
+  },
+  "engines": {
+    "node": ">=16"
+  },
+  "author": "iicsc",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/iicsc/mp3-asset-studio.git"
+  },
+  "homepage": "https://github.com/iicsc/mp3-asset-studio"
+}

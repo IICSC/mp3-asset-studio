@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>歌曲封装工具 · 封面 + 歌词 + MP3 合成/拆分</title>
+<style>
+  :root {
+    --bg: #0f1420; --panel: #171e2e; --panel2: #1e2638; --line: #2a3550;
+    --txt: #e8ecf5; --dim: #8a94ad; --acc: #4f8cff; --acc2: #39d98a;
+    --warn: #ffb020; --err: #ff5c6c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--txt); font: 14px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; min-height: 100vh; padding: 24px; }
+  h1 { font-size: 20px; font-weight: 600; margin-bottom: 4px; }
+  h1 .sub { font-size: 12px; color: var(--dim); font-weight: 400; margin-left: 10px; }
+  .wrap { max-width: 1180px; margin: 0 auto; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-top: 16px; }
+  .panel h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .tag { font-size: 11px; color: var(--dim); border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; font-weight: 400; }
+  .drop { border: 2px dashed var(--line); border-radius: 10px; padding: 34px 22px; text-align: center; color: var(--dim); cursor: pointer; transition: .15s; }
+  .drop:hover, .drop.over { border-color: var(--acc); color: var(--txt); background: var(--panel2); }
+  .drop .big { font-size: 16px; color: var(--txt); margin-bottom: 6px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  button { background: var(--acc); color: #fff; border: none; border-radius: 8px; padding: 9px 18px; font-size: 14px; cursor: pointer; transition: .15s; }
+  button:hover { filter: brightness(1.12); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.green { background: var(--acc2); color: #06321f; }
+  button.gray { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); }
+  button.red { background: var(--err); }
+  button.mini { padding: 4px 10px; font-size: 12px; border-radius: 6px; }
+  textarea { width: 100%; background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: 13px/1.7 Consolas, "Microsoft YaHei", monospace; resize: vertical; min-height: 140px; }
+  input[type=file] { display: none; }
+  select { background: var(--panel2); color: var(--txt); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font-size: 12px; }
+  .msg { font-size: 12px; margin-top: 8px; min-height: 18px; white-space: pre-wrap; }
+  .msg.ok { color: var(--acc2); } .msg.err { color: var(--err); } .msg.info { color: var(--dim); }
+  .stat { font-size: 12px; color: var(--dim); }
+  .pill { font-size: 11px; padding: 2px 9px; border-radius: 20px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); }
+  .pill.on { color: var(--acc2); border-color: var(--acc2); }
+  .pill.off { color: var(--warn); border-color: var(--warn); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--dim); font-weight: 400; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tr.sel td { background: var(--panel2); }
+  tr:hover td { background: #1b2233; }
+  .thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--line); display: block; }
+  .name { word-break: break-all; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+  .orphan { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-top: 8px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; }
+  progress { width: 100%; height: 8px; margin-top: 12px; border-radius: 4px; overflow: hidden; }
+  .foot { color: var(--dim); font-size: 12px; margin-top: 18px; text-align: center; line-height: 1.9; }
+  .detail-grid { display: grid; grid-template-columns: 220px 1fr; gap: 16px; }
+  @media (max-width: 760px) { .detail-grid { grid-template-columns: 1fr; } }
+  .cover-big { width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+  .empty { color: var(--dim); font-size: 13px; padding: 12px 0; }
+  .help { background: #1a2236; border-left: 3px solid var(--acc); border-radius: 6px; padding: 10px 14px; font-size: 12px; color: var(--dim); margin-top: 12px; line-height: 1.9; }
+  .help b { color: var(--txt); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>歌曲封装工具<span class="sub">封面 + 歌词 ⇄ MP3（ID3v2 APIC / USLT 内嵌，纯本地、零依赖）</span></h1>
+
+  <!-- ① 拖入素材 -->
+  <div class="panel">
+    <h2>① 拖入素材 <span class="tag">整个文件夹 / 混合文件 一起拖，自动识别配对</span></h2>
+    <div class="drop" id="bigDrop">
+      <div class="big">📂 把 MP3、封面图、歌词、字幕（或整个文件夹）拖到这里</div>
+      <div class="stat">自动识别：<b>.mp3</b> 音频 · <b>.jpg / .png / .webp</b> 封面 · <b>.lrc</b> 歌词 · <b>.srt / .ass / .vtt</b> 字幕，按文件名自动配对</div>
+    </div>
+    <input type="file" id="fileInput" multiple accept=".mp3,.jpg,.jpeg,.png,.webp,.lrc,.txt">
+    <input type="file" id="dirInput" webkitdirectory directory multiple>
+    <div class="row">
+      <button class="gray" id="pickFiles">📄 选择文件</button>
+      <button class="gray" id="pickDir">📁 选择文件夹</button>
+      <button class="gray" id="clearAll">🗑 清空列表</button>
+      <span class="stat" id="countInfo">尚未载入素材</span>
+    </div>
+    <div class="msg" id="inMsg"></div>
+    <div class="help">
+      <b>配对规则：</b>① 文件名主干完全相同 → ② 忽略大小写/空格/标点后相同 → ③ 一方包含另一方（如 <code>xxx - 封面.jpg</code> 配 <code>xxx.mp3</code>）→ ④ 全场只剩一个待配封面且只剩一首缺封面时自动兜底。<br>
+      <b>启动 / 停止：</b>双击本文件即启动，关闭标签页即停止；批处理中途可点「⏹ 停止」。
+    </div>
+  </div>
+
+  <!-- ② 配对结果 -->
+  <div class="panel">
+    <h2>② 配对结果 <span class="tag">点击任意一行查看详情 / 手动调整</span></h2>
+    <div id="tableBox"></div>
+    <div id="orphanBox"></div>
+  </div>
+
+  <!-- ③ 批量处理 -->
+  <div class="panel">
+    <h2>③ 批量处理 <span class="tag">仅勾选行参与；原有标题/专辑等标签自动保留</span></h2>
+    <div class="row">
+      <button class="green" id="synthAll">⚡ 合成全部</button>
+      <button id="splitAll">✂ 拆分全部</button>
+      <button class="red" id="stopBtn" disabled>⏹ 停止</button>
+      <button class="gray" id="checkAll">全选 / 反选</button>
+    </div>
+    <progress id="prog" value="0" max="100"></progress>
+    <div class="msg" id="procMsg"></div>
+    <div class="help">
+      <b>提示：</b>浏览器连续下载多个文件时会询问「允许下载多个文件」，点<b>允许</b>即可。<br>
+      合成输出名为 <code>原名_已封装.mp3</code>（重名自动加 <code>_短哈希</code>），拆分输出 <code>原名_封面.jpg</code>、<code>原名_歌词.lrc</code>、<code>原名_字幕.srt</code>，均在浏览器下载目录。
+    </div>
+  </div>
+
+  <!-- ④ 详情 -->
+  <div class="panel">
+    <h2>④ 详情 / 手动调整 <span class="tag">内嵌标签检查、换封面、编辑歌词</span></h2>
+    <div id="detail"><div class="empty">在上面的表格中点击任意一行，查看该曲的标签内容并做手动调整。</div></div>
+  </div>
+
+  <div class="foot">
+    合成后的 MP3 可被 QQ音乐 / 网易云 / Windows 资源管理器识别为「含封面与歌词」的歌曲文件。<br>
+    全程本地处理，文件不会上传到任何服务器。
+  </div>
+</div>
+
+<script>
+/* ============ ID3v2 引擎（与 Node 实测版本一致） ============ */
+const ID3Engine = (function () {
+'use strict';
+function syncsafeToInt(buf, off) {
+  return (((buf[off] & 0x7f) << 21) | ((buf[off + 1] & 0x7f) << 14) |
+    ((buf[off + 2] & 0x7f) << 7) | (buf[off + 3] & 0x7f)) >>> 0;
+}
+function intToSyncsafe(n) {
+  return new Uint8Array([(n >>> 21) & 0x7f, (n >>> 14) & 0x7f, (n >>> 7) & 0x7f, n & 0x7f]);
+}
+function slice(buf, off, len) {
+  return new Uint8Array(buf.buffer.slice(buf.byteOffset + off, buf.byteOffset + off + len));
+}
+function findNull(buf, from) {
+  for (let i = from; i < buf.length; i++) if (buf[i] === 0x00) return i;
+  return -1;
+}
+function asciiBytes(str) {
+  str = String(str == null ? '' : str);
+  const a = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a[i] = c < 256 ? c : 0x3f;
+  }
+  return a;
+}
+function encodeUtf16Frame(str) {
+  const bytes = [0x01, 0xff, 0xfe];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    bytes.push(c & 0xff, (c >> 8) & 0xff);
+  }
+  return new Uint8Array(bytes);
+}
+function decodeText(buf, enc) {
+  if (!buf || buf.length === 0) return '';
+  if (enc === 0x00) { let s = ''; for (let i = 0; i < buf.length; i++) s += String.fromCharCode(buf[i]); return s; }
+  if (enc === 0x01) return new TextDecoder('utf-16le').decode(buf.subarray(buf.length % 2 ? 1 : 2, buf.length));
+  return new TextDecoder('utf-8').decode(buf);
+}
+function parseID3(buf) {
+  if (!buf || buf.length < 10 || buf[0] !== 0x49 || buf[1] !== 0x44 || buf[2] !== 0x33) return null;
+  const major = buf[3], flags = buf[5];
+  const size = syncsafeToInt(buf, 6);
+  const tagSize = 10 + size;
+  const isV24 = major === 4;
+  let off = 10;
+  if (flags & 0x40) { const extSize = syncsafeToInt(buf, off); off += extSize; }
+  const frames = {}, raw = [];
+  while (off + 10 <= tagSize && off + 10 <= buf.length) {
+    const id = String.fromCharCode(buf[off], buf[off + 1], buf[off + 2], buf[off + 3]);
+    if (id === '\0\0\0\0') break;
+    const fsize = isV24 ? syncsafeToInt(buf, off + 4) :
+      ((buf[off + 4] << 24) | (buf[off + 5] << 16) | (buf[off + 6] << 8) | buf[off + 7]) >>> 0;
+    const fflags = (buf[off + 8] << 8) | buf[off + 9];
+    off += 10;
+    if (fsize === 0 || off + fsize > buf.length) break;
+    const fdata = slice(buf, off, fsize);
+    off += fsize;
+    const obj = { id, flags: fflags, data: fdata };
+    if (id === 'APIC') obj.pic = parseAPIC(fdata);
+    if (id === 'USLT') obj.lyrics = parseUSLT(fdata);
+    if (id === 'TXXX') obj.userText = parseTXXX(fdata);
+    if ((id[0] === 'T' && id !== 'TXXX') || id === 'WXXX') {
+      if (fdata.length) obj.text = decodeText(fdata.subarray(1), fdata[0]);
+    }
+    (frames[id] = frames[id] || []).push(obj);
+    raw.push({ id, data: fdata });
+  }
+  return { version: major, isV24, flags, size, frames, raw, audioOffset: tagSize };
+}
+function parseAPIC(d) {
+  if (d.length < 4) return null;
+  const enc = d[0];
+  const nul = findNull(d, 1);
+  if (nul < 1) return null;
+  const mime = decodeText(d.subarray(1, nul), enc);
+  const picType = d[nul + 1];
+  const descStart = nul + 2;
+  const nul2 = findNull(d, descStart);
+  const desc = (nul2 >= descStart) ? decodeText(d.subarray(descStart, nul2), enc) : '';
+  const imgStart = (nul2 >= 0) ? nul2 + 1 : descStart;
+  return { mime, picType, desc, data: slice(d, imgStart, d.length - imgStart) };
+}
+function parseUSLT(d) {
+  if (d.length < 4) return null;
+  const enc = d[0];
+  const lang = String.fromCharCode(d[1], d[2], d[3]);
+  const nul = findNull(d, 4);
+  const desc = (nul >= 4) ? decodeText(d.subarray(4, nul), enc) : '';
+  const textStart = (nul >= 0) ? nul + 1 : 4;
+  const text = decodeText(d.subarray(textStart), enc);
+  return { lang, desc, text };
+}
+function parseTXXX(d) {
+  if (d.length < 2) return null;
+  const enc = d[0];
+  const wide = (enc === 0x01 || enc === 0x02);
+  let nul = -1;
+  if (wide) {
+    for (let i = 1; i + 1 < d.length; i += 2) {
+      if (d[i] === 0x00 && d[i + 1] === 0x00) { nul = i; break; }
+    }
+  } else {
+    nul = findNull(d, 1);
+  }
+  const desc = (nul >= 1) ? decodeText(d.subarray(1, nul), enc) : '';
+  const valStart = (nul >= 0) ? nul + (wide ? 2 : 1) : 1;
+  const value = decodeText(d.subarray(valStart), enc);
+  return { enc, desc, value };
+}
+function encodeUtf16Payload(str) {
+  const a = [0xff, 0xfe];
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a.push(c & 0xff, (c >> 8) & 0xff);
+  }
+  return new Uint8Array(a);
+}
+function buildTXXX(desc, value) {
+  const d = encodeUtf16Payload(String(desc == null ? '' : desc));
+  const v = encodeUtf16Payload(String(value == null ? '' : value));
+  const out = new Uint8Array(1 + d.length + 2 + v.length);
+  out[0] = 0x01;
+  out.set(d, 1);
+  out[1 + d.length] = 0x00;
+  out[2 + d.length] = 0x00;
+  out.set(v, 3 + d.length);
+  return out;
+}
+function buildTag(existing, opts) {
+  opts = opts || {};
+  const frames = [];
+  if (opts.keepOtherFrames !== false && existing && existing.raw) {
+    for (const r of existing.raw) {
+      if (r.id === 'APIC' || r.id === 'USLT') continue;
+      frames.push({ id: r.id, data: r.data });
+    }
+  }
+  if (opts.cover) {
+    const c = opts.cover;
+    // 编码字节必须为 0x00(ISO-8859-1)。Windows Shell 的 ID3 解析器遇到 0x03(UTF-8)
+    // 会把整个 APIC 帧判为无效，导致资源管理器无封面缩略图（已实测：FAIL 0x8004B200）。
+    const mimeBytes = asciiBytes(c.mime || 'image/jpeg');
+    const descBytes = asciiBytes(c.desc || '');
+    const head = new Uint8Array(1 + mimeBytes.length + 1 + 1 + descBytes.length + 1);
+    head[0] = 0x00;
+    head.set(mimeBytes, 1);
+    head[mimeBytes.length + 1] = 0x00;
+    head[mimeBytes.length + 2] = c.picType != null ? c.picType : 3;
+    head.set(descBytes, mimeBytes.length + 3);
+    head[mimeBytes.length + 3 + descBytes.length] = 0x00;
+    const apic = new Uint8Array(head.length + c.data.length);
+    apic.set(head, 0); apic.set(c.data, head.length);
+    frames.push({ id: 'APIC', data: apic });
+  }
+  if (opts.lyrics != null) {
+    const ly = new TextEncoder().encode(opts.lyrics || '');
+    const descBytes = new TextEncoder().encode(opts.lyricDesc || '');
+    const uhead = new Uint8Array(1 + 3 + descBytes.length + 1);
+    uhead[0] = 0x03;
+    uhead[1] = 0x6c; uhead[2] = 0x74; uhead[3] = 0x6f;
+    uhead.set(descBytes, 4);
+    uhead[4 + descBytes.length] = 0x00;
+    const uslt = new Uint8Array(uhead.length + ly.length);
+    uslt.set(uhead, 0); uslt.set(ly, uhead.length);
+    frames.push({ id: 'USLT', data: uslt });
+  }
+  if (opts.textFrames) {
+    const tf = opts.textFrames;
+    const order = ['TIT2', 'TPE1', 'TALB', 'TYER', 'TCON', 'TRCK', 'TPOS', 'TCOM'];
+    for (const fid of order) {
+      const val = tf[fid];
+      if (val == null || val === '') continue;
+      frames.push({ id: fid, data: encodeUtf16Frame(String(val)) });
+    }
+  }
+  // 字幕：MP3 无标准字幕帧，用 TXXX 承载，描述记录格式与序号
+  if (opts.subtitles && opts.subtitles.length) {
+    opts.subtitles.forEach((sub, si) => {
+      if (!sub || sub.text == null) return;
+      const tagDesc = 'SUB:' + si + ':' + (sub.name || 'sub') + ':' + (sub.format || 'txt');
+      frames.push({ id: 'TXXX', data: buildTXXX(tagDesc, sub.text) });
+    });
+  }
+  const v24 = opts.v24 !== false;
+  const body = []; let bodyLen = 0;
+  for (const f of frames) {
+    const idB = new TextEncoder().encode(f.id);
+    const sizeB = v24 ? intToSyncsafe(f.data.length)
+      : new Uint8Array([(f.data.length >>> 24) & 0xff, (f.data.length >>> 16) & 0xff, (f.data.length >>> 8) & 0xff, f.data.length & 0xff]);
+    const head2 = new Uint8Array(10);
+    head2.set(idB, 0); head2.set(sizeB, 4);
+    body.push(head2, f.data);
+    bodyLen += head2.length + f.data.length;
+  }
+  const hdr = new Uint8Array(10);
+  hdr[0] = 0x49; hdr[1] = 0x44; hdr[2] = 0x33;
+  hdr[3] = v24 ? 0x04 : 0x03; hdr[4] = 0x00; hdr[5] = 0x00;
+  hdr.set(intToSyncsafe(bodyLen), 6);
+  const tag = new Uint8Array(hdr.length + bodyLen);
+  tag.set(hdr, 0);
+  let p = 10;
+  for (const b of body) { tag.set(b, p); p += b.length; }
+  return tag;
+}
+function synthesize(mp3Buf, existing, opts) {
+  const tag = buildTag(existing, opts);
+  const audioStart = (existing && existing.audioOffset) ? existing.audioOffset : 0;
+  const out = new Uint8Array(tag.length + (mp3Buf.length - audioStart));
+  out.set(tag, 0);
+  out.set(mp3Buf.subarray(audioStart), tag.length);
+  return out;
+}
+return { parseID3, parseAPIC, parseUSLT, buildTag, synthesize, decodeText, asciiBytes, encodeUtf16Frame };
+})();
+
+/*<<PURE-BEGIN>> 纯逻辑：文件名归一化 + 自动配对（可脱离 DOM 单独测试）*/
+function baseName(n) {
+  const i = n.lastIndexOf('.');
+  return i > 0 ? n.slice(0, i) : n;
+}
+function normKey(s) {
+  return s.toLowerCase().replace(/[\s_\-()（）【】\[\]·.,，'"!！?？~～]/g, '');
+}
+function isFuzzy(a, b) {
+  return (a.includes(b) || b.includes(a)) && Math.min(a.length, b.length) >= 4;
+}
+/*
+ * tracks: [{file, cover, lyrics, subs}]  images/lyrics/subs: [File]
+ * subs 是数组（一部作品可带多份字幕：中文/英文/不同格式）
+ * 就地把池中素材分配给缺失的曲目，返回剩余未配对素材
+ */
+function autoPair(tracks, images, lyrics, subs) {
+  const pool = { cover: images.slice(), lyrics: lyrics.slice() };
+  for (const field of ['cover', 'lyrics']) {
+    const left = [];
+    for (const f of pool[field]) {
+      const k = normKey(baseName(f.name));
+      let t = tracks.find(x => !x[field] && normKey(baseName(x.file.name)) === k);
+      if (!t) t = tracks.find(x => !x[field] && isFuzzy(normKey(baseName(x.file.name)), k));
+      if (t) t[field] = f; else left.push(f);
+    }
+    pool[field] = left;
+    if (pool[field].length === 1) {
+      const cand = tracks.filter(x => !x[field]);
+      if (cand.length === 1) { cand[0][field] = pool[field][0]; pool[field] = []; }
+    }
+  }
+
+  // 字幕：可多份，全部归给匹配的曲目
+  const subPool = (subs || []).slice();
+  const leftSubs = [];
+  for (const f of subPool) {
+    const fb = baseName(f.name).replace(/_字幕\d*$/i, '');
+    const k = normKey(fb);
+    let t = tracks.find(x => normKey(baseName(x.file.name)) === k);
+    if (!t) t = tracks.find(x => isFuzzy(normKey(baseName(x.file.name)), k));
+    if (!t && tracks.length === 1) t = tracks[0];   // 单曲兜底
+    if (t) {
+      (t.subs = t.subs || []).push(f);
+    } else leftSubs.push(f);
+  }
+
+  return { tracks, images: pool.cover, lyrics: pool.lyrics, subs: leftSubs };
+}
+/*<<PURE-END>>*/
+
+/* ============ 界面逻辑 ============ */
+const $ = id => document.getElementById(id);
+const state = {
+  tracks: [],        // {id, file, cover, lyrics, lyricsText, checked}
+  poolImages: [],
+  poolLyrics: [],
+  poolSubs: [],
+  selectedId: null,
+  processing: false,
+  abort: false
+};
+let uid = 0;
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmtSize = n => n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(2) + ' MB';
+function setMsg(el, text, cls) { el.textContent = text; el.className = 'msg ' + (cls || 'info'); }
+function guessMime(name) {
+  const n = name.toLowerCase();
+  if (n.endsWith('.png')) return 'image/png';
+  if (n.endsWith('.webp')) return 'image/webp';
+  return 'image/jpeg';
+}
+function downloadBlob(blob, filename) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+/* ---------- 载入与分类 ---------- */
+function classify(files) {
+  const mp3 = [], img = [], lrc = [], sub = [], other = [];
+  for (const f of files) {
+    if (/\.mp3$/i.test(f.name)) mp3.push(f);
+    else if (/\.(jpe?g|png|webp)$/i.test(f.name)) img.push(f);
+    else if (/\.lrc$/i.test(f.name)) lrc.push(f);              // lrc 走 USLT，播放器直接显示
+    else if (/\.(srt|ass|ssa|vtt|sub|txt)$/i.test(f.name)) sub.push(f);  // 其余字幕走 TXXX
+    else other.push(f);
+  }
+  return { mp3, img, lrc, sub, other };
+}
+
+function ingest(files, label) {
+  const { mp3, img, lrc, sub, other } = classify(files);
+  // 同名 mp3 去重（按 name+size）
+  let added = 0;
+  for (const f of mp3) {
+    if (state.tracks.some(t => t.file.name === f.name && t.file.size === f.size)) continue;
+    state.tracks.push({ id: ++uid, file: f, cover: null, lyrics: null, lyricsText: null, subs: [], checked: true });
+    added++;
+  }
+  state.poolImages.push(...img);
+  state.poolLyrics.push(...lrc);
+  state.poolSubs.push(...sub);
+  const res = autoPair(state.tracks, state.poolImages, state.poolLyrics, state.poolSubs);
+  state.poolImages = res.images;
+  state.poolLyrics = res.lyrics;
+  state.poolSubs = res.subs;
+
+  const pairedCover = state.tracks.filter(t => t.cover).length;
+  const pairedLrc = state.tracks.filter(t => t.lyrics).length;
+  const pairedSub = state.tracks.filter(t => t.subs && t.subs.length).length;
+  setMsg($('inMsg'),
+    `${label || '载入'}完成：新增 ${added} 首 MP3、${img.length} 张封面、${lrc.length} 个歌词、${sub.length} 份字幕` +
+    (other.length ? `，忽略 ${other.length} 个无关文件` : '') +
+    `\n当前配对：封面 ${pairedCover}/${state.tracks.length}，歌词 ${pairedLrc}/${state.tracks.length}，字幕 ${pairedSub}/${state.tracks.length}`,
+    added || img.length || lrc.length || sub.length ? 'ok' : 'info');
+  render();
+}
+
+/* ---------- 文件夹递归读取 ---------- */
+async function walkEntry(entry, out) {
+  if (entry.isFile) {
+    await new Promise((res, rej) => entry.file(f => { out.push(f); res(); }, rej));
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    let batch;
+    do {
+      batch = await new Promise((res, rej) => reader.readEntries(res, rej));
+      for (const e of batch) await walkEntry(e, out);
+    } while (batch.length);
+  }
+}
+async function filesFromDataTransfer(dt) {
+  const out = [];
+  const entries = dt.items ? Array.from(dt.items)
+    .map(it => it.webkitGetAsEntry && it.webkitGetAsEntry()).filter(Boolean) : [];
+  if (entries.length) {
+    for (const e of entries) await walkEntry(e, out);
+  } else {
+    for (const f of dt.files) out.push(f);
+  }
+  return out;
+}
+
+/* ---------- 渲染 ---------- */
+function render() {
+  $('countInfo').textContent = state.tracks.length
+    ? `共 ${state.tracks.length} 首 MP3，待配对素材：封面 ${state.poolImages.length} / 歌词 ${state.poolLyrics.length}`
+    : '尚未载入素材';
+  renderTable();
+  renderOrphans();
+  if (state.selectedId) renderDetail();
+}
+
+function renderTable() {
+  const box = $('tableBox');
+  if (!state.tracks.length) {
+    box.innerHTML = '<div class="empty">还没有 MP3。把文件或文件夹拖到上面的虚线框里。</div>';
+    return;
+  }
+  const rows = state.tracks.map(t => {
+    const coverCell = t.cover
+      ? `<div class="row" style="margin:0;gap:8px"><img class="thumb" src="${URL.createObjectURL(t.cover)}" alt=""><span class="stat">${t.cover.name}<br>${fmtSize(t.cover.size)}</span></div>`
+      : `<span class="pill off">缺封面</span> <button class="gray mini" data-act="setCover" data-id="${t.id}">＋封面</button>`;
+    const lrcCell = t.lyricsText != null
+      ? `<span class="pill on">手写歌词 ${t.lyricsText.length} 字</span>`
+      : t.lyrics
+        ? `<span class="pill on">${t.lyrics.name} · ${fmtSize(t.lyrics.size)}</span>`
+        : `<span class="pill off">缺歌词</span> <button class="gray mini" data-act="setLrc" data-id="${t.id}">＋歌词</button>`;
+    const subCell = (t.subs && t.subs.length)
+      ? t.subs.map(s => `<span class="pill on">${s.name}</span>`).join(' ')
+      : `<span class="pill off">无字幕</span> <button class="gray mini" data-act="setSub" data-id="${t.id}">＋字幕</button>`;
+    return `<tr class="${t.id === state.selectedId ? 'sel' : ''}" data-id="${t.id}">
+      <td><input type="checkbox" ${t.checked ? 'checked' : ''} data-act="check" data-id="${t.id}"></td>
+      <td class="name">${t.file.name}<br><span class="stat">${fmtSize(t.file.size)}</span></td>
+      <td>${coverCell}</td>
+      <td>${lrcCell}</td>
+      <td>${subCell}</td>
+      <td><div class="acts">
+        <button class="green mini" data-act="synth" data-id="${t.id}">合成</button>
+        <button class="mini" data-act="split" data-id="${t.id}">拆分</button>
+        <button class="gray mini" data-act="detail" data-id="${t.id}">详情</button>
+        <button class="gray mini" data-act="remove" data-id="${t.id}">✕</button>
+      </div></td>
+    </tr>`;
+  }).join('');
+  box.innerHTML = `<table><thead><tr>
+      <th style="width:34px"></th><th>MP3</th><th>封面</th><th>歌词</th><th>字幕</th><th style="width:230px">操作</th>
+    </tr></thead><tbody>${rows}</tbody></table>`;
+}
+
+function renderOrphans() {
+  const box = $('orphanBox');
+  if (!state.poolImages.length && !state.poolLyrics.length && !state.poolSubs.length) {
+    box.innerHTML = ''; return;
+  }
+  const opts = state.tracks.map(t => `<option value="${t.id}">${t.file.name}</option>`).join('');
+  const label = { cover: '🖼 封面', lyrics: '📝 歌词', subs: '💬 字幕' };
+  const mk = (f, kind) => `<div class="orphan">
+      <span class="pill off">${label[kind]}</span>
+      <span class="name" style="flex:1">${f.name} <span class="stat">${fmtSize(f.size)}</span></span>
+      <select data-act="assign" data-kind="${kind}" data-name="${f.name}">
+        <option value="">指定给…</option>${opts}
+      </select>
+    </div>`;
+  box.innerHTML = `<div class="stat" style="margin-top:14px">未配对素材（可手动指定）：</div>` +
+    state.poolImages.map(f => mk(f, 'cover')).join('') +
+    state.poolLyrics.map(f => mk(f, 'lyrics')).join('') +
+    state.poolSubs.map(f => mk(f, 'subs')).join('');
+}
+
+/* ---------- 详情面板 ---------- */
+async function renderDetail() {
+  const t = state.tracks.find(x => x.id === state.selectedId);
+  const box = $('detail');
+  if (!t) { box.innerHTML = '<div class="empty">在上面的表格中点击任意一行，查看该曲的标签内容并做手动调整。</div>'; return; }
+  box.innerHTML = '<div class="empty">正在解析标签…</div>';
+  let info = '无 ID3 标签';
+  let innerCover = null, innerLyrics = '';
+  try {
+    const buf = new Uint8Array(await t.file.arrayBuffer());
+    const tag = ID3Engine.parseID3(buf);
+    if (tag) {
+      const apic = tag.frames.APIC && tag.frames.APIC[0].pic;
+      const uslt = tag.frames.USLT && tag.frames.USLT[0].lyrics;
+      innerCover = apic ? { mime: apic.mime, url: URL.createObjectURL(new Blob([apic.data], { type: apic.mime || 'image/jpeg' })), size: apic.data.length } : null;
+      innerLyrics = uslt ? uslt.text : '';
+      const others = Object.keys(tag.frames).filter(k => k !== 'APIC' && k !== 'USLT');
+      info = `标签 v2.${tag.version} · 标签 ${tag.size} 字节 · 音频偏移 ${tag.audioOffset} 字节\n` +
+        `内嵌封面：${apic ? `${apic.mime}，${fmtSize(apic.data.length)}` : '无'}\n` +
+        `内嵌歌词：${uslt && uslt.text ? `${uslt.text.length} 字` : '无'}\n` +
+        `其他帧：${others.length ? others.join(' / ') : '无'}`;
+    }
+  } catch (e) { info = '解析失败：' + e.message; }
+
+  const pendingLyrics = t.lyricsText != null ? t.lyricsText : (t.lyrics ? '（将使用文件 ' + t.lyrics.name + '）' : innerLyrics);
+  box.innerHTML = `<div class="detail-grid">
+      <div>
+        ${innerCover ? `<img class="cover-big" src="${innerCover.url}" alt="内嵌封面">` : '<div class="empty">该文件内无封面</div>'}
+        <div class="row">
+          <button class="gray mini" data-act="setCover" data-id="${t.id}">换封面</button>
+          <button class="gray mini" data-act="setLrc" data-id="${t.id}">换歌词文件</button>
+        </div>
+      </div>
+      <div>
+        <div class="msg info" style="margin-top:0">${info}</div>
+        <textarea id="detailLyrics" placeholder="在此直接粘贴或编辑歌词，应用后优先于歌词文件">${t.lyricsText != null ? escapeHtml(t.lyricsText) : ''}</textarea>
+        <div class="row">
+          <button class="gray mini" data-act="applyLyrics" data-id="${t.id}">应用为该曲歌词</button>
+          <button class="gray mini" data-act="clearLyrics" data-id="${t.id}">改回歌词文件</button>
+          <span class="stat">${pendingLyrics ? '当前歌词来源：' + (t.lyricsText != null ? '手动输入' : t.lyrics ? t.lyrics.name : '文件内嵌') : '当前无歌词'}</span>
+        </div>
+      </div>
+    </div>`;
+}
+function escapeHtml(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+/* ---------- 合成 / 拆分 ---------- */
+async function synthTrack(t) {
+  if (!t.cover && t.lyricsText == null && !t.lyrics && !(t.subs && t.subs.length)) return 'skip';
+  const buf = new Uint8Array(await t.file.arrayBuffer());
+  const existing = ID3Engine.parseID3(buf);
+  const opts = { v24: true };
+  if (t.cover) {
+    opts.cover = {
+      mime: t.cover.type || guessMime(t.cover.name),
+      data: new Uint8Array(await t.cover.arrayBuffer()),
+      desc: ''  // 空描述，Windows 资源管理器解析最稳定
+    };
+  }
+  // 补文本帧，资源管理器和播放器可显示标题/艺术家
+  const bn = baseName(t.file.name);
+  const parts = bn.split(' - ');
+  opts.textFrames = { TIT2: parts[0] || bn, TPE1: parts[1] || '' };
+  if (t.lyricsText != null) opts.lyrics = t.lyricsText;
+  else if (t.lyrics) opts.lyrics = await t.lyrics.text();
+
+  // 字幕：全部写入 TXXX，保留原格式（srt/ass/vtt...）
+  if (t.subs && t.subs.length) {
+    opts.subtitles = [];
+    for (const s of t.subs) {
+      opts.subtitles.push({
+        name: 'sub',
+        format: (s.name.match(/\.([^.]+)$/) || [, 'txt'])[1].toLowerCase(),
+        text: await s.text()
+      });
+    }
+  }
+
+  const out = ID3Engine.synthesize(buf, existing, opts);
+  // 命名：原名_已封装.mp3，重名加短哈希
+  const hash = Naming.hash6(out);
+  const name = Naming.uniqueName(baseName(t.file.name) + '_已封装.mp3', nameExists, hash);
+  registerName(name);
+  downloadBlob(new Blob([out], { type: 'audio/mpeg' }), name);
+  return 'ok';
+}
+
+/* ---------- 文件名规范与重名避让（与 naming.js 同逻辑） ---------- */
+const Naming = (function () {
+  'use strict';
+  const ILLEGAL = /[\\/:*?"<>|\x00-\x1f]/g;
+  function sanitize(name) {
+    return String(name == null ? '' : name).replace(ILLEGAL, '_').replace(/[. ]+$/, '').trim();
+  }
+  function splitExt(name) {
+    const s = String(name || '');
+    const i = s.lastIndexOf('.');
+    if (i <= 0) return { base: s, ext: '' };
+    return { base: s.slice(0, i), ext: s.slice(i) };
+  }
+  function hash6(bytes) {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < bytes.length; i++) {
+      h ^= bytes[i];
+      h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+    }
+    let s = h.toString(16);
+    while (s.length < 8) s = '0' + s;
+    return s.slice(0, 6);
+  }
+  function uniqueName(desired, existsFn, hash) {
+    const p = splitExt(sanitize(desired));
+    const base = p.base, ext = p.ext;
+    if (!existsFn || !existsFn(base + ext)) return base + ext;
+    if (hash) {
+      const w = base + '_' + hash;
+      if (!existsFn(w + ext)) return w + ext;
+    }
+    for (let n = 2; n < 10000; n++) {
+      const c = base + (hash ? '_' + hash : '') + '_' + n;
+      if (!existsFn(c + ext)) return c + ext;
+    }
+    return base + '_' + Date.now() + ext;
+  }
+  return { sanitize, splitExt, hash6, uniqueName };
+})();
+
+// 浏览器端无法查磁盘，用本次会话已生成的名字做避让
+const usedNames = new Set();
+function nameExists(n) { return usedNames.has(n.toLowerCase()); }
+function registerName(n) { usedNames.add(n.toLowerCase()); }
+
+async function splitTrack(t) {
+  const buf = new Uint8Array(await t.file.arrayBuffer());
+  const tag = ID3Engine.parseID3(buf);
+  if (!tag) return 'skip';
+  const apic = tag.frames.APIC && tag.frames.APIC[0].pic;
+  const uslt = tag.frames.USLT && tag.frames.USLT[0].lyrics;
+  const txs = (tag.frames.TXXX || []).map(f => f.userText).filter(Boolean);
+  const hasSub = txs.some(x => /^SUB:/i.test(x.desc));
+  if (!apic && !(uslt && uslt.text) && !hasSub) return 'skip';
+
+  const b = baseName(t.file.name);
+  const emit = (blob, desired) => {
+    const name = Naming.uniqueName(desired, nameExists, Naming.hash6(new Uint8Array([desired.length])));
+    registerName(name);
+    downloadBlob(blob, name);
+  };
+
+  if (apic) {
+    const ext = (apic.mime || '').includes('png') ? 'png' : (apic.mime || '').includes('webp') ? 'webp' : 'jpg';
+    emit(new Blob([apic.data], { type: apic.mime || 'image/jpeg' }), `${b}_封面.${ext}`);
+    await sleep(150);
+  }
+  if (uslt && uslt.text) {
+    emit(new Blob([uslt.text], { type: 'text/plain;charset=utf-8' }), `${b}_歌词.lrc`);
+    await sleep(150);
+  }
+  // 字幕：描述形如 SUB:0:sub:srt
+  let subIdx = 0;
+  for (const x of txs) {
+    if (!/^SUB:/i.test(x.desc)) continue;
+    const seg = x.desc.split(':');
+    const fmt = (seg[seg.length - 1] || 'txt').toLowerCase();
+    subIdx++;
+    emit(new Blob([x.value], { type: 'application/x-subrip;charset=utf-8' }),
+      `${b}_字幕${subIdx > 1 ? subIdx : ''}.${fmt}`);
+    await sleep(150);
+  }
+  return 'ok';
+}
+
+async function runBatch(list, fn, label) {
+  if (state.processing) return;
+  state.processing = true; state.abort = false;
+  $('stopBtn').disabled = false;
+  $('synthAll').disabled = true; $('splitAll').disabled = true;
+  let done = 0, ok = 0, fail = 0, skip = 0;
+  const total = list.length;
+  $('prog').value = 0;
+  for (let i = 0; i < total; i++) {
+    if (state.abort) break;
+    const t = list[i];
+    setMsg($('procMsg'), `${label} ${i + 1}/${total}：${t.file.name}`, 'info');
+    try {
+      const r = await fn(t);
+      if (r === 'skip') skip++; else ok++;
+    } catch (e) { fail++; console.error(e); }
+    done++;
+    $('prog').value = Math.round(done / total * 100);
+    await sleep(150);
+  }
+  state.processing = false;
+  $('stopBtn').disabled = true;
+  $('synthAll').disabled = false; $('splitAll').disabled = false;
+  const head = state.abort ? `已停止（完成 ${done}/${total}）` : `${label}完成`;
+  setMsg($('procMsg'),
+    `${head}：成功 ${ok}，跳过 ${skip}（无对应素材），失败 ${fail}\n文件已发送到浏览器下载目录。`,
+    fail ? 'err' : (skip ? 'info' : 'ok'));
+}
+
+/* ---------- 事件绑定 ---------- */
+const bigDrop = $('bigDrop');
+bigDrop.onclick = () => $('fileInput').click();
+bigDrop.ondragover = e => { e.preventDefault(); bigDrop.classList.add('over'); };
+bigDrop.ondragleave = () => bigDrop.classList.remove('over');
+bigDrop.ondrop = async e => {
+  e.preventDefault(); bigDrop.classList.remove('over');
+  const files = await filesFromDataTransfer(e.dataTransfer);
+  if (!files.length) return setMsg($('inMsg'), '没有读到文件', 'err');
+  ingest(files, '拖入');
+};
+$('pickFiles').onclick = () => $('fileInput').click();
+$('pickDir').onclick = () => $('dirInput').click();
+$('fileInput').onchange = e => { if (e.target.files.length) ingest(Array.from(e.target.files), '选择文件'); e.target.value = ''; };
+$('dirInput').onchange = e => { if (e.target.files.length) ingest(Array.from(e.target.files), '选择文件夹'); e.target.value = ''; };
+$('clearAll').onclick = () => {
+  state.tracks = []; state.poolImages = []; state.poolLyrics = []; state.selectedId = null;
+  $('prog').value = 0;
+  setMsg($('inMsg'), '已清空', 'info');
+  render();
+  $('detail').innerHTML = '<div class="empty">在上面的表格中点击任意一行，查看该曲的标签内容并做手动调整。</div>';
+};
+$('synthAll').onclick = () => runBatch(state.tracks.filter(t => t.checked), synthTrack, '合成');
+$('splitAll').onclick = () => runBatch(state.tracks.filter(t => t.checked), splitTrack, '拆分');
+$('stopBtn').onclick = () => { state.abort = true; setMsg($('procMsg'), '正在停止…', 'info'); };
+$('checkAll').onclick = () => {
+  const allOn = state.tracks.every(t => t.checked);
+  state.tracks.forEach(t => t.checked = !allOn);
+  render();
+};
+
+// 表格 / 详情 / 孤儿区统一事件代理
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = Number(btn.dataset.id);
+  const t = state.tracks.find(x => x.id === id);
+  if (act === 'synth' && t) runBatch([t], synthTrack, '合成');
+  else if (act === 'split' && t) runBatch([t], splitTrack, '拆分');
+  else if (act === 'detail' && t) { state.selectedId = t.id; render(); }
+  else if (act === 'remove' && t) {
+    state.tracks = state.tracks.filter(x => x.id !== id);
+    if (state.selectedId === id) state.selectedId = null;
+    render();
+  } else if (act === 'setCover' || act === 'setLrc' || act === 'setSub') {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = act === 'setCover' ? 'image/*'
+      : act === 'setLrc' ? '.lrc,.txt'
+        : '.srt,.ass,.ssa,.vtt,.sub,.txt';
+    if (act === 'setSub') inp.multiple = true;
+    inp.onchange = ev => {
+      const fs = Array.from(ev.target.files || []);
+      if (!fs.length || !t) return;
+      if (act === 'setCover') t.cover = fs[0];
+      else if (act === 'setLrc') { t.lyrics = fs[0]; t.lyricsText = null; }
+      else { t.subs = (t.subs || []).concat(fs); }
+      render();
+    };
+    inp.click();
+  } else if (act === 'applyLyrics' && t) {
+    t.lyricsText = $('detailLyrics').value;
+    render();
+  } else if (act === 'clearLyrics' && t) {
+    t.lyricsText = null;
+    render();
+  }
+});
+
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.act === 'check') {
+    const t = state.tracks.find(x => x.id === Number(el.dataset.id));
+    if (t) t.checked = el.checked;
+  } else if (el.dataset.act === 'assign') {
+    const kind = el.dataset.kind, name = el.dataset.name;
+    const tid = Number(el.value);
+    const t = state.tracks.find(x => x.id === tid);
+    if (!t) return;
+    if (kind === 'cover') {
+      const f = state.poolImages.find(x => x.name === name);
+      if (f) { t.cover = f; state.poolImages = state.poolImages.filter(x => x !== f); }
+    } else if (kind === 'lyrics') {
+      const f = state.poolLyrics.find(x => x.name === name);
+      if (f) { t.lyrics = f; t.lyricsText = null; state.poolLyrics = state.poolLyrics.filter(x => x !== f); }
+    } else {
+      const f = state.poolSubs.find(x => x.name === name);
+      if (f) { t.subs = (t.subs || []).concat(f); state.poolSubs = state.poolSubs.filter(x => x !== f); }
+    }
+    render();
+  }
+});
+
+// 点击表格行空白处也选中
+document.addEventListener('click', e => {
+  if (e.target.closest('button') || e.target.closest('input') || e.target.closest('select')) return;
+  const tr = e.target.closest('tr[data-id]');
+  if (tr) { state.selectedId = Number(tr.dataset.id); render(); }
+});
+
+// 整个窗口都能拖入
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', async e => {
+  if (e.target.closest('#bigDrop')) return;
+  e.preventDefault();
+  const files = await filesFromDataTransfer(e.dataTransfer);
+  if (files.length) ingest(files, '拖入');
+});
+</script>
+</body>
+</html>
